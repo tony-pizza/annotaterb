@@ -13,12 +13,10 @@ RSpec.describe AnnotateRb::ModelAnnotator::CheckConstraintAnnotation::Annotation
     let(:model) do
       instance_double(
         AnnotateRb::ModelAnnotator::ModelWrapper,
-        connection: connection,
+        supports_check_constraints?: true,
+        check_constraints: check_constraints,
         table_name: "Foo"
       )
-    end
-    let(:connection) do
-      mock_connection([], [], check_constraints)
     end
     let(:options) { AnnotateRb::Options.new({show_check_constraints: true}) }
     let(:check_constraints) do
@@ -77,21 +75,26 @@ RSpec.describe AnnotateRb::ModelAnnotator::CheckConstraintAnnotation::Annotation
       end
     end
 
-    context "when model connection does not support check constraints" do
-      let(:connection) do
-        conn_options = {supports_check_constraints?: false}
-
-        mock_connection([], [], [], conn_options)
+    context "when model does not support check constraints" do
+      let(:model) do
+        instance_double(
+          AnnotateRb::ModelAnnotator::ModelWrapper,
+          supports_check_constraints?: false,
+          table_name: "Foo"
+        )
       end
 
       it { expect(default_format).to be_nil }
     end
 
     context "when check constraints is empty" do
-      let(:connection) do
-        conn_options = {supports_check_constraints?: true}
-
-        mock_connection([], [], [], conn_options)
+      let(:model) do
+        instance_double(
+          AnnotateRb::ModelAnnotator::ModelWrapper,
+          supports_check_constraints?: true,
+          check_constraints: [],
+          table_name: "Foo"
+        )
       end
 
       it { expect(default_format).to be_nil }

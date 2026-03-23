@@ -30,5 +30,6 @@ module AnnotateRb
     autoload :FileToParserMapper, "annotate_rb/model_annotator/file_to_parser_mapper"
     autoload :Components, "annotate_rb/model_annotator/components"
     autoload :Annotation, "annotate_rb/model_annotator/annotation"
+    autoload :SchemaFile, "annotate_rb/model_annotator/schema_file"
   end
 end

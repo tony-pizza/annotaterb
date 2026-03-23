@@ -35,6 +35,8 @@ module AnnotateRb
       end
 
       def connection
+        return nil if schema_source
+
         if @klass.respond_to?(:lease_connection)
           @klass.lease_connection
         else
@@ -43,38 +45,97 @@ module AnnotateRb
       end
 
       def database_name
+        return nil if schema_source
+
         connection.pool.db_config.name
       end
 
       # Returns the unmodified model columns
       def raw_columns
-        @raw_columns ||= @klass.columns
+        @raw_columns ||= if schema_source
+          schema_source.table(table_name)&.columns || []
+        else
+          @klass.columns
+        end
       end
 
       def primary_key
-        @klass.primary_key
+        if schema_source
+          schema_source.table(table_name)&.primary_key
+        else
+          @klass.primary_key
+        end
       end
 
       def table_exists?
-        @klass.table_exists?
+        if schema_source
+          schema_source.table_exists?(table_name)
+        else
+          @klass.table_exists?
+        end
       end
 
-      def table_comments
-        connection.table_comment(@klass.table_name)
+      def table_comment
+        if schema_source
+          schema_source.table(table_name)&.comment
+        else
+          connection&.try(:table_comment, table_name)
+        end
       end
+
+      # Kept for backward compatibility; prefer #table_comment.
+      alias_method :table_comments, :table_comment
 
       def has_table_comments?
-        connection.respond_to?(:table_comment) &&
-          connection.table_comment(@klass.table_name).present?
+        table_comment.present?
       end
 
       def column_defaults
-        @klass.column_defaults
+        @column_defaults ||= if schema_source
+          schema_source.table(table_name)&.column_defaults || {}
+        else
+          @klass.column_defaults
+        end
+      end
+
+      def foreign_keys
+        @foreign_keys ||= if schema_source
+          schema_source.table(table_name)&.foreign_keys || []
+        elsif connection.respond_to?(:foreign_keys)
+          connection.foreign_keys(table_name)
+        else
+          []
+        end
+      end
+
+      def check_constraints
+        @check_constraints ||= if schema_source
+          schema_source.table(table_name)&.check_constraints || []
+        elsif connection.respond_to?(:check_constraints)
+          connection.check_constraints(table_name)
+        else
+          []
+        end
+      end
+
+      def supports_foreign_keys?
+        return !foreign_keys.nil? if schema_source
+
+        connection.respond_to?(:supports_foreign_keys?) && connection.supports_foreign_keys? &&
+          connection.respond_to?(:foreign_keys)
+      end
+
+      def supports_check_constraints?
+        return !check_constraints.nil? if schema_source
+
+        connection.respond_to?(:supports_check_constraints?) && connection.supports_check_constraints? &&
+          connection.respond_to?(:check_constraints)
       end
 
       # Add columns managed by the globalize gem if this gem is being used.
       # TODO: Audit if this is still needed, it seems like Globalize gem is no longer maintained
       def translated_columns
+        return [] if schema_source
         return [] unless @klass.respond_to?(:translation_class)
 
         ignored_cols = ignored_translation_table_columns
@@ -140,8 +201,11 @@ module AnnotateRb
       end
 
       def _retrieve_indexes_from_table
-        table_name = @klass.table_name
         return [] unless table_name
+
+        if schema_source
+          return schema_source.table(table_name)&.indexes || []
+        end
 
         indexes = connection.indexes(table_name)
         return indexes if indexes.any? || !@klass.table_name_prefix
@@ -222,22 +286,32 @@ module AnnotateRb
       def migration_version
         return 0 unless @options[:include_version]
 
-        # Multi-database support: Cache migration versions per database connection to handle
-        # different schema versions across primary/secondary databases correctly.
-        # Example: primary → "current_version_primary", secondary → "current_version_secondary"
-        cache_key = "current_version_#{database_name}".to_sym
+        if schema_source
+          schema_source.version
+        else
+          # Multi-database support: Cache migration versions per database connection to handle
+          # different schema versions across primary/secondary databases correctly.
+          # Example: primary → "current_version_primary", secondary → "current_version_secondary"
+          cache_key = "current_version_#{database_name}".to_sym
 
-        if @options.get_state(cache_key).nil?
-          migration_version = begin
-            connection.migration_context.current_version
-          rescue
-            0
+          if @options.get_state(cache_key).nil?
+            migration_version = begin
+              connection.migration_context.current_version
+            rescue
+              0
+            end
+
+            @options.set_state(cache_key, migration_version)
           end
 
-          @options.set_state(cache_key, migration_version)
+          @options.get_state(cache_key)
         end
+      end
 
-        @options.get_state(cache_key)
+      private
+
+      def schema_source
+        @options[:schema_source]
       end
     end
   end

@@ -876,5 +876,134 @@ RSpec.describe AnnotateRb::ModelAnnotator::Annotation::AnnotationBuilder do
         end
       end
     end
+
+    context "using schema_source (no database connection)" do
+      # Verifies the full pipeline: SchemaParser → SchemaDefinition → ModelWrapper → AnnotationBuilder
+      let(:schema_file) { Tempfile.new(["schema", ".rb"]) }
+
+      after { schema_file.unlink }
+
+      before do
+        schema_file.write(<<~RUBY)
+          ActiveRecord::Schema[7.0].define(version: 20240601120000) do
+            create_table "users", force: :cascade, comment: "User accounts" do |t|
+              t.string "email", null: false
+              t.integer "age", default: 18
+              t.datetime "created_at", null: false
+              t.datetime "updated_at", null: false
+              t.index ["email"], name: "index_users_on_email", unique: true
+            end
+
+            add_foreign_key "users", "accounts", column: "account_id",
+              name: "fk_rails_account", on_delete: :cascade
+
+            add_check_constraint "users", "age >= 0", name: "chk_age_non_negative"
+          end
+        RUBY
+        schema_file.rewind
+      end
+
+      let(:schema_source) do
+        AnnotateRb::ModelAnnotator::SchemaFile::SchemaParser.parse(schema_file)
+      end
+
+      # Minimal AR-class double: only table_name is needed, no DB connection
+      let(:klass) do
+        double("UserClass", table_name: "users", name: "User",
+          respond_to?: false)
+      end
+
+      context "basic annotation (columns only)" do
+        subject do
+          opts = AnnotateRb::Options.new({schema_source: schema_source})
+          described_class.new(klass, opts).build
+        end
+
+        it "renders the table name header" do
+          expect(subject).to include("Table name: users")
+        end
+
+        it "renders the id column (implicit bigint pk)" do
+          expect(subject).to include("id")
+          expect(subject).to include("bigint")
+          expect(subject).to include("primary key")
+        end
+
+        it "renders the email column" do
+          expect(subject).to include("email")
+          expect(subject).to include(":string")
+          expect(subject).to include("not null")
+        end
+
+        it "renders the age column with default" do
+          expect(subject).to include("age")
+          expect(subject).to include("default(18)")
+        end
+      end
+
+      context "with show_indexes" do
+        subject do
+          opts = AnnotateRb::Options.new({schema_source: schema_source, show_indexes: true})
+          described_class.new(klass, opts).build
+        end
+
+        it "renders the index section" do
+          expect(subject).to include("Indexes")
+          expect(subject).to include("index_users_on_email")
+          expect(subject).to include("UNIQUE")
+        end
+      end
+
+      context "with show_foreign_keys" do
+        subject do
+          opts = AnnotateRb::Options.new({schema_source: schema_source, show_foreign_keys: true})
+          described_class.new(klass, opts).build
+        end
+
+        it "renders the foreign keys section" do
+          expect(subject).to include("Foreign Keys")
+          expect(subject).to include("fk_rails_account")
+        end
+      end
+
+      context "with show_check_constraints" do
+        subject do
+          opts = AnnotateRb::Options.new({schema_source: schema_source, show_check_constraints: true})
+          described_class.new(klass, opts).build
+        end
+
+        it "renders the check constraints section" do
+          expect(subject).to include("Check Constraints")
+          expect(subject).to include("chk_age_non_negative")
+          expect(subject).to include("age >= 0")
+        end
+      end
+
+      context "with include_version" do
+        subject do
+          opts = AnnotateRb::Options.new({schema_source: schema_source, include_version: true})
+          described_class.new(klass, opts).build
+        end
+
+        it "renders the schema version from the file" do
+          expect(subject).to include("20240601120000")
+        end
+      end
+
+      context "with table comments" do
+        subject do
+          opts = AnnotateRb::Options.new({
+            schema_source: schema_source,
+            with_comment: true,
+            with_table_comments: true
+          })
+          described_class.new(klass, opts).build
+        end
+
+        it "renders the table comment" do
+          expect(subject).to include("User accounts")
+        end
+      end
+    end
   end
 end

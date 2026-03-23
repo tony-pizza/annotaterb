@@ -62,7 +62,7 @@ module AnnotateRb
         def build
           version = @model.migration_version
           table_name = @model.table_name
-          table_comment = @model.connection.try(:table_comment, @model.table_name)
+          table_comment = @model.table_comment
           max_size = @model.max_schema_info_width
           database_name = @model.database_name if multi_db_environment?
 

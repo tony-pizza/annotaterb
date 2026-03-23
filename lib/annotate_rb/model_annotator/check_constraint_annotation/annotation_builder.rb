@@ -11,10 +11,9 @@ module AnnotateRb
 
         def build
           return Components::NilComponent.new if !@options[:show_check_constraints]
-          return Components::NilComponent.new unless @model.connection.respond_to?(:supports_check_constraints?) &&
-            @model.connection.supports_check_constraints? && @model.connection.respond_to?(:check_constraints)
+          return Components::NilComponent.new unless @model.supports_check_constraints?
 
-          check_constraints = @model.connection.check_constraints(@model.table_name)
+          check_constraints = @model.check_constraints
           return Components::NilComponent.new if check_constraints.empty?
 
           max_size = check_constraints.map { |check_constraint| check_constraint.name.size }.max + 1

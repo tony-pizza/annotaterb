@@ -11,10 +11,9 @@ module AnnotateRb
 
         def build
           return Components::NilComponent.new if !@options[:show_foreign_keys]
-          return Components::NilComponent.new unless @model.connection.respond_to?(:supports_foreign_keys?) &&
-            @model.connection.supports_foreign_keys? && @model.connection.respond_to?(:foreign_keys)
+          return Components::NilComponent.new unless @model.supports_foreign_keys?
 
-          foreign_keys = @model.connection.foreign_keys(@model.table_name)
+          foreign_keys = @model.foreign_keys
           return Components::NilComponent.new if foreign_keys.empty?
 
           fks = foreign_keys.map do |fk|
